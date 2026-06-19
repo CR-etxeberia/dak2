@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>World Cup DAKboard Widget</title>
+  
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+
+  <style>
+    /* Reset and force dark/transparent fit for DAKboard screen alignment */
+    body {
+      margin: 0;
+      padding: 0;
+      background: transparent;
+      font-family: 'Roboto', sans-serif;
+    }
+
+    .wc-widget {
+      width: 400px;
+      box-sizing: border-box;
+    }
+
+    /* Solid Charcoal Black Card */
+    .wc-card {
+      background-color: #121212;
+      border-radius: 16px;
+      padding: 20px;
+      box-sizing: border-box;
+    }
+
+    .wc-header {
+      border-bottom: 1px solid #2A2A2A;
+      padding-bottom: 10px;
+      margin-bottom: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .wc-title {
+      color: #FFFFFF;
+      font-size: 16px;
+      font-weight: 700;
+      text-transform: uppercase;
+      margin: 0;
+      letter-spacing: 0.5px;
+    }
+
+    .wc-timezone-tag {
+      color: #8E8E93;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .wc-group-section {
+      margin-bottom: 16px;
+    }
+
+    .wc-group-section:last-child {
+      margin-bottom: 0;
+    }
+
+    .wc-group-title {
+      color: #8E8E93;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      margin-bottom: 8px;
+      letter-spacing: 0.5px;
+    }
+
+    .wc-match {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background-color: #1C1C1E;
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 6px;
+      border: 1px solid #2C2C2E;
+    }
+
+    .wc-match.is-live {
+      border-color: #FF453A;
+      background-color: #241415;
+    }
+
+    .wc-teams {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .wc-team {
+      display: flex;
+      align-items: center;
+      color: #FFFFFF;
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    .wc-flag {
+      width: 20px;
+      height: 14px;
+      object-fit: cover;
+      border-radius: 2px;
+      margin-right: 8px;
+      background-color: #2C2C2E; /* Placeholder background before load */
+    }
+
+    .wc-info {
+      text-align: right;
+    }
+
+    .wc-time {
+      color: #AEAEB2;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .wc-score {
+      color: #FFFFFF;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 2px;
+    }
+
+    .wc-live {
+      color: #FF453A;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      display: block;
+      margin-top: 2px;
+    }
+
+    .wc-message {
+      color: #8E8E93;
+      font-size: 13px;
+      text-align: center;
+      padding: 10px 0;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="wc-widget">
+    <div class="wc-card">
+      <div class="wc-header">
+        <h2 class="wc-title">Today's Matches</h2>
+        <span class="wc-timezone-tag">UTC -6</span>
+      </div>
+      
+      <div id="wc-container">
+        <div class="wc-message">Loading today's fixtures...</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Using an open, public, reliable daily data mirror for the tournament matches
+    // This file doesn't require auth keys and updates cleanly automatically.
+    const crossPlatformDataUrl = 'https://fixturedownload.com/feed/json/fifa-world-cup-2026';
+
+    async function loadFifaMatches() {
+      try {
+        const response = await fetch(crossPlatformDataUrl);
+        const matches = await response.json();
+        
+        const container = document.getElementById('wc-container');
+        
+        // Target Date Logic: Current day in UTC-6
+        // Updates cleanly at 00:00 local time cycle
+        const now = new Date();
+        const utc = now.getTime() + (now.getTimezoneOffset() * 60000);
+        const t6Time = new Date(utc + (3600000 * -6));
+        
+        const targetYear = t6Time.getFullYear();
+        const targetMonth = String(t6Time.getMonth() + 1).padStart(2, '0');
+        const targetDay = String(t6Time.getDate()).padStart(2, '0');
+        const targetDateString = `${targetYear}-${targetMonth}-${targetDay}`;
+
+        // Filter games for today's 24h cycle (including late 22:00 games)
+        const todaysMatches = matches.filter(m => {
+          if (!m.DateUtc) return false;
+          // Convert match UTC string to local UTC-6 date string
+          const matchUtcDate = new Date(m.DateUtc);
+          const matchT6 = new Date(matchUtcDate.getTime() + (3600000 * -6));
+          const mYear = matchT6.getFullYear();
+          const mMonth = String(matchT6.getMonth() + 1).padStart(2, '0');
+          const mDay = String(matchT6.getDate()).padStart(2, '0');
+          return `${mYear}-${mMonth}-${mDay}` === targetDateString;
+        });
+
+        if (todaysMatches.length === 0) {
+          container.innerHTML = '<div class="wc-message">No matches scheduled for today.</div>';
+          return;
+        }
+
+        // Group the filtered matches together by their group name
+        const groups = {};
+        todaysMatches.forEach(m => {
+          const groupName = m.Group || "Knockout Stage";
+          if (!groups[groupName]) groups[groupName] = [];
+          groups[groupName].push(m);
+        });
+
+        container.innerHTML = ''; // Clear out loading state
+
+        // Render sections dynamically
+        Object.keys(groups).forEach(groupName => {
+          const section = document.createElement('div');
+          section.className = 'wc-group-section';
+
+          const groupTitle = document.createElement('div');
+          groupTitle.className = 'wc-group-title';
+          groupTitle.textContent = groupName;
+          section.appendChild(groupTitle);
+
+          groups[groupName].forEach(match => {
+            const matchRow = document.createElement('div');
+            matchRow.className = 'wc-match';
+
+            // Establish calculations for accurate UTC-6 display times
+            const mDate = new Date(match.DateUtc);
+            const t6MatchDate = new Date(mDate.getTime() + (3600000 * -6));
+            const hours = String(t6MatchDate.getHours()).padStart(2, '0');
+            const minutes = String(t6MatchDate.getMinutes()).padStart(2, '0');
+            const displayTime = `${hours}:${minutes}`;
+
+            // Handle Flag codes dynamically (lowercased code mapping)
+            const homeFlagCode = (match.HomeTeamCode || 'un').toLowerCase();
+            const awayFlagCode = (match.AwayTeamCode || 'un').toLowerCase();
+
+            let infoHTML = '';
+            // Handle varying conditional API score states safely
+            if (match.HomeTeamScore !== null && match.AwayTeamScore !== null) {
+              if (match.Progress !== undefined && match.Progress === 'Live') {
+                matchRow.classList.add('is-live');
+                infoHTML = `<div class="wc-score">${match.HomeTeamScore} - ${match.AwayTeamScore}</div><span class="wc-live">Live</span>`;
+              } else {
+                infoHTML = `<div class="wc-score">${match.HomeTeamScore} - ${match.AwayTeamScore}</div>`;
+              }
+            } else {
+              infoHTML = `<div class="wc-time">${displayTime}</div>`;
+            }
+
+            matchRow.innerHTML = `
+              <div class="wc-teams">
+                <div class="wc-team">
+                  <img class="wc-flag" src="https://flagcdn.com/${homeFlagCode}.svg" onerror="this.style.display='none'" alt="">
+                  <span>${match.HomeTeam}</span>
+                </div>
+                <div class="wc-team">
+                  <img class="wc-flag" src="https://flagcdn.com/${awayFlagCode}.svg" onerror="this.style.display='none'" alt="">
+                  <span>${match.AwayTeam}</span>
+                </div>
+              </div>
+              <div class="wc-info">${infoHTML}</div>
+            `;
+            section.appendChild(matchRow);
+          });
+
+          container.appendChild(section);
+        });
+
+      } catch (err) {
+        console.error(err);
+        document.getElementById('wc-container').innerHTML = '<div class="wc-message">Failed to load live data updates.</div>';
+      }
+    }
+
+    // Initialize layout setup and load automatically
+    loadFifaMatches();
+    // Auto-refresh layout directly every 15 minutes to keep scores live on your display screen
+    setInterval(loadFifaMatches, 900000);
+  </script>
+
+</body>
+</html>
